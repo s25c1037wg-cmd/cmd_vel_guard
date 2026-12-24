@@ -190,3 +190,17 @@ def test_lateral_velocity_omnidirectional_ramp_and_clamp() -> None:
     step2 = guard.step(now=0.4, dt=0.2)
     assert step2.linear_y == pytest.approx(0.3)
     assert step2.status == 'LIMITED'
+
+
+def test_reset_returns_to_idle_and_blocks_during_estop() -> None:
+    config = GuardConfig(watchdog_timeout=0.2)
+    guard = VelocityGuardFilter(config)
+    guard.set_command(0.3, 0.0, now=0.0)
+    assert guard.step(now=0.5, dt=0.1).status == 'TIMEOUT'
+
+    assert guard.reset() is True
+    assert guard.step(now=0.6, dt=0.1).status == 'IDLE'
+
+    guard.set_estop(True)
+    assert guard.reset() is False
+    assert guard.step(now=0.7, dt=0.1).status == 'ESTOP'
