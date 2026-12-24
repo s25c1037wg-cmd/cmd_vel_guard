@@ -193,6 +193,10 @@ def test_guard_node_estop_service_and_topic() -> None:
         assert client.twists[-1].linear.x == pytest.approx(0.0, abs=1e-6)
         assert client.twists[-1].angular.z == pytest.approx(0.0, abs=1e-6)
 
+        drain_end = time.monotonic() + 0.15
+        while time.monotonic() < drain_end:
+            rclpy.spin_once(client, timeout_sec=0.05)
+
         res_off = client.call_estop(False)
         assert res_off.success is True
 
