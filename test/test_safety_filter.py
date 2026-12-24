@@ -129,3 +129,36 @@ def test_invalid_config_raises_value_error() -> None:
         GuardConfig(max_linear_vel=-0.1)
     with pytest.raises(ValueError):
         GuardConfig(watchdog_timeout=math.nan)
+
+
+def test_deceleration_and_direction_reversal() -> None:
+    config = GuardConfig(
+        max_linear_vel=0.6,
+        max_linear_accel=2.0,
+        watchdog_timeout=1.0,
+    )
+    guard = VelocityGuardFilter(config)
+    guard.set_command(0.4, 0.0, now=0.0)
+    assert guard.step(now=0.2, dt=0.2).linear_x == pytest.approx(0.4)
+
+    guard.set_command(-0.4, 0.0, now=0.3)
+    mid = guard.step(now=0.5, dt=0.2)
+    assert mid.linear_x == pytest.approx(0.0)
+    assert mid.status == 'LIMITED'
+
+    final = guard.step(now=0.7, dt=0.2)
+    assert final.linear_x == pytest.approx(-0.4)
+    assert final.status == 'PASS'
+
+
+def test_watchdog_disabled_when_zero() -> None:
+    config = GuardConfig(
+        max_linear_vel=0.5,
+        max_linear_accel=10.0,
+        watchdog_timeout=0.0,
+    )
+    guard = VelocityGuardFilter(config)
+    guard.set_command(0.3, 0.0, now=0.0)
+    out = guard.step(now=10.0, dt=0.1)
+    assert out.linear_x == pytest.approx(0.3)
+    assert out.status == 'PASS'
