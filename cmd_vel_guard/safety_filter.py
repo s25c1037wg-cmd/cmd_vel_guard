@@ -124,6 +124,20 @@ class VelocityGuardFilter:
         if not self._estop_active:
             self._last_cmd_time = None
 
+    def reset(self) -> bool:
+        """Reset velocities and timeout state to IDLE. Returns False if E-stop is active."""
+        if self._estop_active:
+            return False
+        self._current_linear = 0.0
+        self._current_lateral = 0.0
+        self._current_angular = 0.0
+        self._target_linear = 0.0
+        self._target_lateral = 0.0
+        self._target_angular = 0.0
+        self._last_cmd_time = None
+        self._last_cmd_limited = False
+        return True
+
     def step(self, now: float, dt: float) -> GuardOutput:
         """Advance the filter by dt seconds and return safe velocity and status."""
         if self._estop_active:

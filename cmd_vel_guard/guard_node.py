@@ -5,7 +5,7 @@ from geometry_msgs.msg import Twist
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
-from std_srvs.srv import SetBool
+from std_srvs.srv import SetBool, Trigger
 
 from cmd_vel_guard.safety_filter import GuardConfig, VelocityGuardFilter
 
@@ -49,6 +49,7 @@ class CmdVelGuardNode(Node):
             Twist, 'cmd_vel_raw', self._on_raw_cmd, 10
         )
         self._estop_srv = self.create_service(SetBool, 'estop', self._on_estop)
+        self._reset_srv = self.create_service(Trigger, 'reset_guard', self._on_reset)
         self._timer = self.create_timer(1.0 / publish_rate, self._on_timer)
 
         self.get_logger().info(
@@ -83,6 +84,19 @@ class CmdVelGuardNode(Node):
         else:
             response.message = 'Emergency stop released'
             self.get_logger().info(response.message)
+        return response
+
+    def _on_reset(
+        self, _request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
+        if self._filter.reset():
+            response.success = True
+            response.message = 'Guard state reset to IDLE'
+            self.get_logger().info(response.message)
+        else:
+            response.success = False
+            response.message = 'Cannot reset while emergency stop is active'
+            self.get_logger().warn(response.message)
         return response
 
     def _on_timer(self) -> None:
