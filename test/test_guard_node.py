@@ -11,7 +11,7 @@ import pytest
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
-from std_srvs.srv import SetBool
+from std_srvs.srv import SetBool, Trigger
 
 
 class _GuardTestClient(Node):
@@ -26,6 +26,7 @@ class _GuardTestClient(Node):
         self.create_subscription(String, 'guard_status', self._on_status, 10)
         self.create_subscription(Bool, 'estop_active', self._on_estop, 10)
         self.estop_client = self.create_client(SetBool, 'estop')
+        self.reset_client = self.create_client(Trigger, 'reset_guard')
 
     def _on_twist(self, msg: Twist) -> None:
         self.twists.append(msg)
@@ -36,9 +37,12 @@ class _GuardTestClient(Node):
     def _on_estop(self, msg: Bool) -> None:
         self.estops.append(msg.data)
 
-    def publish_raw(self, linear_x: float, angular_z: float) -> None:
+    def publish_raw(
+        self, linear_x: float, angular_z: float, linear_y: float = 0.0
+    ) -> None:
         msg = Twist()
         msg.linear.x = linear_x
+        msg.linear.y = linear_y
         msg.angular.z = angular_z
         self.raw_pub.publish(msg)
 
@@ -55,6 +59,12 @@ class _GuardTestClient(Node):
         req = SetBool.Request()
         req.data = active
         future = self.estop_client.call_async(req)
+        assert self.spin_until(future.done, timeout=timeout)
+        return future.result()
+
+    def call_reset(self, timeout: float = 5.0) -> Trigger.Response:
+        assert self.reset_client.wait_for_service(timeout_sec=timeout)
+        future = self.reset_client.call_async(Trigger.Request())
         assert self.spin_until(future.done, timeout=timeout)
         return future.result()
 
@@ -241,6 +251,58 @@ def test_guard_node_sanitizes_non_finite_input() -> None:
         assert 'LIMITED' in client.statuses
         assert client.twists[-1].linear.x == pytest.approx(0.0, abs=1e-6)
         assert client.twists[-1].angular.z == pytest.approx(0.0, abs=1e-6)
+    finally:
+        client.destroy_node()
+        _terminate_process(proc)
+
+
+def test_guard_node_lateral_and_reset_service() -> None:
+    namespace = '/test_guard_lateral'
+    proc = subprocess.Popen(
+        [
+            'ros2',
+            'run',
+            'cmd_vel_guard',
+            'guard_node',
+            '--ros-args',
+            '-r',
+            f'__ns:={namespace}',
+            '-p',
+            'publish_rate:=20.0',
+            '-p',
+            'max_lateral_vel:=0.3',
+            '-p',
+            'max_lateral_accel:=10.0',
+            '-p',
+            'watchdog_timeout:=0.25',
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    client = _GuardTestClient(namespace)
+    try:
+        assert client.spin_until(lambda: 'IDLE' in client.statuses, timeout=5.0)
+
+        client.twists.clear()
+        end_pub = time.monotonic() + 0.25
+        while time.monotonic() < end_pub:
+            client.publish_raw(0.0, 0.0, linear_y=0.9)
+            rclpy.spin_once(client, timeout_sec=0.05)
+
+        assert client.twists[-1].linear.y == pytest.approx(0.3, abs=0.05)
+
+        client.statuses.clear()
+        assert client.spin_until(lambda: 'TIMEOUT' in client.statuses, timeout=3.0)
+
+        reset_ok = client.call_reset()
+        assert reset_ok.success is True
+        client.statuses.clear()
+        assert client.spin_until(lambda: 'IDLE' in client.statuses, timeout=3.0)
+
+        assert client.call_estop(True).success is True
+        reset_blocked = client.call_reset()
+        assert reset_blocked.success is False
     finally:
         client.destroy_node()
         _terminate_process(proc)
