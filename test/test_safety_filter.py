@@ -162,3 +162,31 @@ def test_watchdog_disabled_when_zero() -> None:
     out = guard.step(now=10.0, dt=0.1)
     assert out.linear_x == pytest.approx(0.3)
     assert out.status == 'PASS'
+
+
+def test_lateral_velocity_clamped_to_zero_by_default() -> None:
+    guard = VelocityGuardFilter()
+    guard.set_command(0.2, 0.0, now=0.0, linear_y=0.5)
+    out = guard.step(now=0.5, dt=0.5)
+    assert out.linear_x == pytest.approx(0.2)
+    assert out.linear_y == pytest.approx(0.0)
+    assert out.status == 'LIMITED'
+
+
+def test_lateral_velocity_omnidirectional_ramp_and_clamp() -> None:
+    config = GuardConfig(
+        max_linear_vel=0.5,
+        max_lateral_vel=0.3,
+        max_lateral_accel=1.0,
+        watchdog_timeout=1.0,
+    )
+    guard = VelocityGuardFilter(config)
+    guard.set_command(0.0, 0.0, now=0.0, linear_y=0.8)
+
+    step1 = guard.step(now=0.2, dt=0.2)
+    assert step1.linear_y == pytest.approx(0.2)
+    assert step1.status == 'LIMITED'
+
+    step2 = guard.step(now=0.4, dt=0.2)
+    assert step2.linear_y == pytest.approx(0.3)
+    assert step2.status == 'LIMITED'
