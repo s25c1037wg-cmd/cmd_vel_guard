@@ -4,7 +4,7 @@
 from geometry_msgs.msg import Twist
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 
 from cmd_vel_guard.safety_filter import GuardConfig, VelocityGuardFilter
@@ -40,6 +40,7 @@ class CmdVelGuardNode(Node):
 
         self._cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
         self._status_pub = self.create_publisher(String, 'guard_status', 10)
+        self._estop_pub = self.create_publisher(Bool, 'estop_active', 10)
         self._raw_sub = self.create_subscription(
             Twist, 'cmd_vel_raw', self._on_raw_cmd, 10
         )
@@ -92,6 +93,10 @@ class CmdVelGuardNode(Node):
         status_msg = String()
         status_msg.data = output.status
         self._status_pub.publish(status_msg)
+
+        estop_msg = Bool()
+        estop_msg.data = self._filter.estop_active
+        self._estop_pub.publish(estop_msg)
 
         if output.status != self._last_status:
             self.get_logger().info(f'Guard status changed: {output.status}')
