@@ -28,6 +28,7 @@ setup(
     entry_points={
         'console_scripts': [
             'guard_node = cmd_vel_guard.guard_node:main',
+            'status_monitor = cmd_vel_guard.status_monitor:main',
         ],
     },
 )
