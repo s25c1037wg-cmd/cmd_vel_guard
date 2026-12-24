@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Yusuke Kimura
+# SPDX-License-Identifier: MIT
+
+cmd_vel_guard:
+  ros__parameters:
+    publish_rate: 20.0
+    max_linear_vel: 0.5
+    max_angular_vel: 1.5
+    max_linear_accel: 1.0
+    max_angular_accel: 3.0
+    watchdog_timeout: 0.5
