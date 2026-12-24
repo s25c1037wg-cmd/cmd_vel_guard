@@ -56,7 +56,13 @@ class CmdVelGuardNode(Node):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def _on_raw_cmd(self, msg: Twist) -> None:
-        self._filter.set_command(msg.linear.x, msg.angular.z, self._now_sec())
+        sanitized = self._filter.set_command(
+            msg.linear.x, msg.angular.z, self._now_sec()
+        )
+        if sanitized:
+            self.get_logger().warn(
+                'Non-finite velocity command received; replaced with 0.0'
+            )
 
     def _on_estop(
         self, request: SetBool.Request, response: SetBool.Response

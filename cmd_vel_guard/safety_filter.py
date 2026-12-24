@@ -71,8 +71,8 @@ class VelocityGuardFilter:
     def estop_active(self) -> bool:
         return self._estop_active
 
-    def set_command(self, linear_x: float, angular_z: float, now: float) -> None:
-        """Accept a new raw velocity command."""
+    def set_command(self, linear_x: float, angular_z: float, now: float) -> bool:
+        """Accept a new raw velocity command and return True if non-finite input was sanitized."""
         sanitized = False
         if not math.isfinite(linear_x):
             linear_x = 0.0
@@ -85,12 +85,13 @@ class VelocityGuardFilter:
         clamped_ang, ang_clamped = _clamp(angular_z, self._config.max_angular_vel)
 
         if self._estop_active:
-            return
+            return sanitized
 
         self._target_linear = clamped_lin
         self._target_angular = clamped_ang
         self._last_cmd_time = now
         self._last_cmd_limited = sanitized or lin_clamped or ang_clamped
+        return sanitized
 
     def set_estop(self, active: bool) -> None:
         """Enable or release emergency stop safely."""
