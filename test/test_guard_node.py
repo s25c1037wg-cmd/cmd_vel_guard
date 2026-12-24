@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Yusuke Kimura
 # SPDX-License-Identifier: MIT
 
+import math
 import subprocess
 import time
 from typing import Callable, List
@@ -9,7 +10,7 @@ from geometry_msgs.msg import Twist
 import pytest
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 
 
@@ -18,10 +19,12 @@ class _GuardTestClient(Node):
         super().__init__('guard_test_client', namespace=namespace)
         self.twists: List[Twist] = []
         self.statuses: List[str] = []
+        self.estops: List[bool] = []
 
         self.raw_pub = self.create_publisher(Twist, 'cmd_vel_raw', 10)
         self.create_subscription(Twist, 'cmd_vel', self._on_twist, 10)
         self.create_subscription(String, 'guard_status', self._on_status, 10)
+        self.create_subscription(Bool, 'estop_active', self._on_estop, 10)
         self.estop_client = self.create_client(SetBool, 'estop')
 
     def _on_twist(self, msg: Twist) -> None:
@@ -29,6 +32,9 @@ class _GuardTestClient(Node):
 
     def _on_status(self, msg: String) -> None:
         self.statuses.append(msg.data)
+
+    def _on_estop(self, msg: Bool) -> None:
+        self.estops.append(msg.data)
 
     def publish_raw(self, linear_x: float, angular_z: float) -> None:
         msg = Twist()
@@ -130,7 +136,7 @@ def test_guard_node_clamp_and_watchdog() -> None:
         _terminate_process(proc)
 
 
-def test_guard_node_estop_service() -> None:
+def test_guard_node_estop_service_and_topic() -> None:
     namespace = '/test_guard_estop'
     proc = subprocess.Popen(
         [
@@ -156,19 +162,24 @@ def test_guard_node_estop_service() -> None:
     )
     client = _GuardTestClient(namespace)
     try:
-        assert client.spin_until(lambda: 'IDLE' in client.statuses, timeout=5.0)
+        assert client.spin_until(
+            lambda: 'IDLE' in client.statuses and False in client.estops,
+            timeout=5.0,
+        )
 
         res_on = client.call_estop(True)
         assert res_on.success is True
 
         client.twists.clear()
         client.statuses.clear()
+        client.estops.clear()
         end_pub = time.monotonic() + 0.25
         while time.monotonic() < end_pub:
             client.publish_raw(0.3, 0.4)
             rclpy.spin_once(client, timeout_sec=0.05)
 
         assert 'ESTOP' in client.statuses
+        assert True in client.estops
         assert client.twists[-1].linear.x == pytest.approx(0.0, abs=1e-6)
         assert client.twists[-1].angular.z == pytest.approx(0.0, abs=1e-6)
 
@@ -177,7 +188,11 @@ def test_guard_node_estop_service() -> None:
 
         client.twists.clear()
         client.statuses.clear()
-        assert client.spin_until(lambda: 'IDLE' in client.statuses, timeout=3.0)
+        client.estops.clear()
+        assert client.spin_until(
+            lambda: 'IDLE' in client.statuses and False in client.estops,
+            timeout=3.0,
+        )
         assert client.twists[-1].linear.x == pytest.approx(0.0, abs=1e-6)
 
         end_pub = time.monotonic() + 0.25
@@ -187,6 +202,45 @@ def test_guard_node_estop_service() -> None:
 
         assert client.twists[-1].linear.x == pytest.approx(0.25, abs=0.05)
         assert 'PASS' in client.statuses
+    finally:
+        client.destroy_node()
+        _terminate_process(proc)
+
+
+def test_guard_node_sanitizes_non_finite_input() -> None:
+    namespace = '/test_guard_nan'
+    proc = subprocess.Popen(
+        [
+            'ros2',
+            'run',
+            'cmd_vel_guard',
+            'guard_node',
+            '--ros-args',
+            '-r',
+            f'__ns:={namespace}',
+            '-p',
+            'publish_rate:=20.0',
+            '-p',
+            'watchdog_timeout:=1.0',
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    client = _GuardTestClient(namespace)
+    try:
+        assert client.spin_until(lambda: 'IDLE' in client.statuses, timeout=5.0)
+
+        client.twists.clear()
+        client.statuses.clear()
+        end_pub = time.monotonic() + 0.25
+        while time.monotonic() < end_pub:
+            client.publish_raw(math.nan, math.inf)
+            rclpy.spin_once(client, timeout_sec=0.05)
+
+        assert 'LIMITED' in client.statuses
+        assert client.twists[-1].linear.x == pytest.approx(0.0, abs=1e-6)
+        assert client.twists[-1].angular.z == pytest.approx(0.0, abs=1e-6)
     finally:
         client.destroy_node()
         _terminate_process(proc)
