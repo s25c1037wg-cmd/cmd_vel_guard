@@ -9,10 +9,11 @@
 
 - 並進速度（`linear.x`）と角速度（`angular.z`）の上限クランプ
 - 加減速レート制限による滑らかな速度変化
-- `NaN` や無限大（`inf`）を含む異常値の安全なゼロ化
+- `NaN` や無限大（`inf`）を含む異常値の安全なゼロ化と警告ログ出力
 - 一定時間コマンドが途絶えた場合のウォッチドッグ自動停止
 - サービス呼び出しによる即時非常停止と、解除時の安全なゼロ待機（急発進防止）
-- すべての安全パラメータを ROS 2 パラメータまたは `launch` 引数で変更可能
+- 非常停止状態を他ノードから参照しやすい真偽値トピック（`/estop_active`）で配信
+- すべての安全パラメータを ROS 2 パラメータ、YAML ファイル、または `launch` 引数で変更可能
 
 ## 動作確認環境
 
@@ -38,6 +39,7 @@
 |---|---|---|
 | `/cmd_vel` | `geometry_msgs/msg/Twist` | 安全制限を適用した後の速度指令 |
 | `/guard_status` | `std_msgs/msg/String` | ガード状態（`IDLE`, `PASS`, `LIMITED`, `TIMEOUT`, `ESTOP`） |
+| `/estop_active` | `std_msgs/msg/Bool` | 非常停止中なら `true`、通常状態なら `false` |
 
 #### 提供するサービス
 
@@ -49,7 +51,7 @@
 
 | パラメータ名 | 型 | デフォルト値 | 説明 |
 |---|---|---|---|
-| `publish_rate` | `double` | `20.0` | `/cmd_vel` と `/guard_status` の配信周期 [Hz] |
+| `publish_rate` | `double` | `20.0` | `/cmd_vel` などの配信周期 [Hz] |
 | `max_linear_vel` | `double` | `0.5` | 最大並進速度 [m/s] |
 | `max_angular_vel` | `double` | `1.5` | 最大角速度 [rad/s] |
 | `max_linear_accel` | `double` | `1.0` | 最大並進加速度 [m/s^2] |
@@ -66,6 +68,12 @@
 $ ros2 run cmd_vel_guard guard_node
 ```
 
+パラメータファイル（`config/default_params.yaml`）を指定して起動する場合:
+
+```bash
+$ ros2 run cmd_vel_guard guard_node --ros-args --params-file config/default_params.yaml
+```
+
 `ros2 launch` でパラメータを指定して起動する場合:
 
 ```bash
@@ -80,10 +88,11 @@ $ ros2 launch cmd_vel_guard guard.launch.py max_linear_vel:=0.3 max_angular_vel:
 $ ros2 topic echo /cmd_vel
 ```
 
-現在のガード状態を確認します。
+現在のガード状態や非常停止状態を確認します。
 
 ```bash
 $ ros2 topic echo /guard_status
+$ ros2 topic echo /estop_active
 ```
 
 上限を超える速度指令を送信すると、設定した上限値までクランプされ、加減速制限付きで出力されます。送信を止めると `watchdog_timeout` 経過後に自動で `0.0` に停止（`TIMEOUT`）します。
@@ -92,7 +101,7 @@ $ ros2 topic echo /guard_status
 $ ros2 topic pub -r 10 /cmd_vel_raw geometry_msgs/msg/Twist "{linear: {x: 1.5}, angular: {z: 2.0}}"
 ```
 
-非常停止を有効化します（出力が即座に `0.0` になり、`/guard_status` が `ESTOP` になります）。
+非常停止を有効化します（出力が即座に `0.0` になり、`/guard_status` が `ESTOP`、`/estop_active` が `true` になります）。
 
 ```bash
 $ ros2 service call /estop std_srvs/srv/SetBool "{data: true}"
