@@ -18,8 +18,10 @@ class CmdVelGuardNode(Node):
 
         self.declare_parameter('publish_rate', 20.0)
         self.declare_parameter('max_linear_vel', 0.5)
+        self.declare_parameter('max_lateral_vel', 0.0)
         self.declare_parameter('max_angular_vel', 1.5)
         self.declare_parameter('max_linear_accel', 1.0)
+        self.declare_parameter('max_lateral_accel', 1.0)
         self.declare_parameter('max_angular_accel', 3.0)
         self.declare_parameter('watchdog_timeout', 0.5)
 
@@ -29,8 +31,10 @@ class CmdVelGuardNode(Node):
 
         config = GuardConfig(
             max_linear_vel=float(self.get_parameter('max_linear_vel').value),
+            max_lateral_vel=float(self.get_parameter('max_lateral_vel').value),
             max_angular_vel=float(self.get_parameter('max_angular_vel').value),
             max_linear_accel=float(self.get_parameter('max_linear_accel').value),
+            max_lateral_accel=float(self.get_parameter('max_lateral_accel').value),
             max_angular_accel=float(self.get_parameter('max_angular_accel').value),
             watchdog_timeout=float(self.get_parameter('watchdog_timeout').value),
         )
@@ -49,8 +53,8 @@ class CmdVelGuardNode(Node):
 
         self.get_logger().info(
             'cmd_vel_guard started '
-            f'(max_lin={config.max_linear_vel}, max_ang={config.max_angular_vel}, '
-            f'watchdog={config.watchdog_timeout}s)'
+            f'(max_lin={config.max_linear_vel}, max_lat={config.max_lateral_vel}, '
+            f'max_ang={config.max_angular_vel}, watchdog={config.watchdog_timeout}s)'
         )
 
     def _now_sec(self) -> float:
@@ -58,7 +62,10 @@ class CmdVelGuardNode(Node):
 
     def _on_raw_cmd(self, msg: Twist) -> None:
         sanitized = self._filter.set_command(
-            msg.linear.x, msg.angular.z, self._now_sec()
+            msg.linear.x,
+            msg.angular.z,
+            self._now_sec(),
+            linear_y=msg.linear.y,
         )
         if sanitized:
             self.get_logger().warn(
@@ -87,6 +94,7 @@ class CmdVelGuardNode(Node):
 
         twist_msg = Twist()
         twist_msg.linear.x = output.linear_x
+        twist_msg.linear.y = output.linear_y
         twist_msg.angular.z = output.angular_z
         self._cmd_pub.publish(twist_msg)
 
